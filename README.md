@@ -1,128 +1,130 @@
-# Personal Finance Intelligence Platform
+# Finance Intelligence Platform
 
-A privacy-first, API-driven personal finance platform that provides intelligent transaction analysis, financial health insights, and anomaly detection.
+[![CI](https://github.com/nazarli-shabnam/finance-intelligence-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/nazarli-shabnam/finance-intelligence-platform/actions/workflows/ci.yml)
 
-## 🎯 Features
+A self-hosted REST API for tracking personal finances. You keep accounts and transactions in your own PostgreSQL database; nothing is sent to a third-party service. The longer-term goal is to put the kind of analysis banks run internally (automatic categorization, a financial health score, anomaly detection) behind a small API you control.
 
-- **Transaction Management**: Import, categorize, and analyze financial transactions
-- **Intelligent Categorization**: Rule-based transaction categorization with ML-ready architecture
-- **Financial Health Score**: Get insights into your financial well-being
-- **RESTful API**: Clean, well-documented API with OpenAPI/Swagger
-- **Privacy-First**: Your data stays yours - no third-party sharing
+Built with FastAPI, async SQLAlchemy 2.0, PostgreSQL and Alembic.
 
-## 🚀 Quick Start
+## Status
 
-### Prerequisites
+The project is under active development, one vertical slice at a time. Each slice ships with tests and goes through the CI pipeline before it is merged.
 
-- Python 3.11+
-- Docker and Docker Compose
-- PostgreSQL 15+ (or use Docker)
+| Area | State |
+| --- | --- |
+| Authentication (JWT access and refresh tokens) | Done |
+| Accounts with computed balances | Done |
+| Categories (hierarchical, with defaults) | Next |
+| Transactions (filtering, search, pagination) | Planned |
+| Rule-based categorization | Planned |
+| CSV import | Planned |
+| Financial health score | Planned |
 
-### Installation
+## Getting started
 
-1. **Clone the repository**
-   ```bash
-   git clone <your-repo-url>
-   cd my-perfect-project
-   ```
+You need Python 3.11 or newer and Docker.
 
-2. **Set up environment variables**
-   ```bash
-   cp .env.example .env
-   # Edit .env with your configuration
-   ```
-
-3. **Start services with Docker Compose**
-   ```bash
-   docker-compose up -d
-   ```
-
-4. **Install dependencies**
-   ```bash
-   python -m venv venv
-   source venv/bin/activate  # On Windows: venv\Scripts\activate
-   pip install -r requirements-dev.txt  # includes runtime deps
-   ```
-
-5. **Run database migrations**
-   ```bash
-   alembic upgrade head
-   ```
-
-6. **Start the development server**
-   ```bash
-   uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-   ```
-
-7. **Access the API**
-   - API: http://localhost:8000
-   - Swagger UI: http://localhost:8000/docs
-   - ReDoc: http://localhost:8000/redoc
-
-## 📁 Project Structure
-
-```
-my-perfect-project/
-├── app/
-│   ├── main.py              # FastAPI application entry point
-│   ├── config.py            # Configuration management
-│   ├── database.py          # Database connection
-│   ├── models/              # SQLAlchemy models
-│   ├── schemas/             # Pydantic schemas
-│   ├── api/                 # API routes
-│   ├── services/            # Business logic
-│   ├── core/                # Core utilities (auth, security)
-│   └── utils/               # Helper functions
-├── alembic/                 # Database migrations
-├── tests/                   # Test suite
-├── docker/                  # Docker configuration
-└── requirements.txt         # Dependencies
-```
-
-## 🧪 Testing
-
-Run tests with coverage:
 ```bash
-pytest --cov=app --cov-report=html
+git clone https://github.com/nazarli-shabnam/finance-intelligence-platform.git
+cd finance-intelligence-platform
+
+python -m venv venv
+source venv/bin/activate          # Windows: venv\Scripts\activate
+pip install -r requirements-dev.txt
+
+cp .env.example .env
+# Put a real secret in .env:
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+
+docker compose -f docker/docker-compose.yml up -d postgres
+alembic upgrade head
+uvicorn app.main:app --reload
 ```
 
-## 📚 API Documentation
+The database listens on host port 5433 so it does not clash with a PostgreSQL install on the default port. The API is at <http://localhost:8000>, with interactive docs at `/docs` and `/redoc`.
 
-Once the server is running, visit:
-- **Swagger UI**: http://localhost:8000/docs
-- **ReDoc**: http://localhost:8000/redoc
+### Trying it out
 
-## 🔐 Authentication
+```bash
+# Create a user and log in
+curl -X POST localhost:8000/api/v1/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email": "me@example.com", "password": "a-long-password"}'
 
-The API uses JWT-based authentication. To use protected endpoints:
+TOKEN=$(curl -s -X POST localhost:8000/api/v1/auth/login \
+  -d 'username=me@example.com&password=a-long-password' | python -c "import sys, json; print(json.load(sys.stdin)['access_token'])")
 
-1. Register a user: `POST /api/v1/auth/register`
-2. Login: `POST /api/v1/auth/login`
-3. Use the access token in the `Authorization` header: `Bearer <token>`
+# Create an account and list your accounts with their balances
+curl -X POST localhost:8000/api/v1/accounts \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name": "Everyday", "type": "checking", "currency": "USD"}'
 
-## 🛠️ Development
+curl localhost:8000/api/v1/accounts -H "Authorization: Bearer $TOKEN"
+```
 
-### Code Quality
+## API
 
-- **Linting**: `ruff check .`
-- **Formatting**: `black .`
-- **Type Checking**: `mypy app`
+All routes are under `/api/v1`. Everything except registration, login, refresh and the health check requires a bearer token.
 
-### Database Migrations
+| Method | Path | Description |
+| --- | --- | --- |
+| POST | `/auth/register` | Create a user (409 if the email is taken) |
+| POST | `/auth/login` | Exchange email and password for access and refresh tokens |
+| POST | `/auth/refresh` | Exchange a refresh token for a new pair |
+| GET | `/auth/me` | The authenticated user |
+| GET, POST | `/accounts` | List or create your accounts |
+| GET, PATCH, DELETE | `/accounts/{id}` | Read, rename or delete one account |
+| GET | `/health` | Liveness check |
 
-- Create migration: `alembic revision --autogenerate -m "description"`
-- Apply migrations: `alembic upgrade head`
-- Rollback: `alembic downgrade -1`
+A few behaviours worth knowing:
 
-## 🤝 Contributing
+- Other users' resources return 404, not 403, so ids cannot be probed.
+- Transaction amounts are signed (income positive, expenses negative). An account's balance is the sum of its transactions, computed in SQL.
+- Deleting an account deletes its transactions.
 
-This is a learning project. Contributions and suggestions are welcome!
+## Development
 
-## 📄 License
+CI runs exactly these commands, so running them locally before you push avoids surprises:
 
-MIT License
+```bash
+ruff check .
+black --check .
+mypy
+pytest            # fails below 85% coverage; warnings are treated as errors
+```
 
-## 🙏 Acknowledgments
+Tests run against in-memory SQLite, so they need no database. The CI migrations job additionally runs `alembic upgrade head`, `alembic check` (fails when models and migrations drift apart), a full downgrade and a second upgrade against PostgreSQL 15.
 
-Built with FastAPI, PostgreSQL, and modern Python async patterns.
+Schema changes go through Alembic:
 
+```bash
+alembic revision --autogenerate -m "describe the change"
+alembic upgrade head
+alembic downgrade -1
+```
+
+Review autogenerated migrations by hand before committing them.
+
+### Layout
+
+```
+app/
+  main.py        application entry point and router wiring
+  config.py      settings, read from the environment / .env
+  database.py    async engine, session dependency, declarative Base
+  api/           route handlers (v1/) and shared dependencies
+  core/          password hashing, JWT helpers, exception types
+  models/        SQLAlchemy models
+  schemas/       Pydantic request and response models
+alembic/         migrations
+docker/          docker-compose for local PostgreSQL
+tests/           pytest suite
+```
+
+## Roadmap
+
+After the slices in the status table: spending patterns, recurring-transaction and duplicate detection, anomaly detection, budgets and cash-flow forecasting, and optionally bank connections through an open banking provider.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

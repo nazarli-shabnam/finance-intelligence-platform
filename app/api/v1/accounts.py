@@ -16,7 +16,9 @@ router = APIRouter()
 
 
 def _to_read(account: Account, balance: Decimal) -> AccountRead:
-    return AccountRead.model_validate(account).model_copy(update={"balance": balance})
+    return AccountRead.model_validate(account).model_copy(
+        update={"balance": balance.quantize(Decimal("0.01"))}
+    )
 
 
 async def _balance(db: AsyncSession, account_id: int) -> Decimal:

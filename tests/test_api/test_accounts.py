@@ -115,3 +115,11 @@ async def test_delete_removes_account_transactions(
     ).status_code == 204
     db_session.expire_all()
     assert (await db_session.scalars(select(Transaction))).all() == []
+
+
+async def test_balance_always_has_two_decimals(
+    client: AsyncClient, auth_headers: dict[str, str]
+) -> None:
+    created = await _create(client, auth_headers)
+    listed = (await client.get("/api/v1/accounts", headers=auth_headers)).json()[0]
+    assert created["balance"] == listed["balance"] == "0.00"
