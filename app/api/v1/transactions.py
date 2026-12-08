@@ -5,18 +5,24 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy import Select, asc, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.api.dependencies import get_current_user
 from app.core.exceptions import NotFoundError
+from app.core.rules import first_match
 from app.database import get_db
-from app.models import Account, Transaction, User
+from app.models import Account, CategorySource, Transaction, User
 from app.schemas.transaction import (
+    CategorizeChange,
+    CategorizeRequest,
+    CategorizeResponse,
     TransactionCreate,
     TransactionFilters,
     TransactionPage,
     TransactionRead,
     TransactionUpdate,
 )
+from app.services.categorization import active_rules, categorize_for_user
 from app.services.category_access import get_visible_category
 
 router = APIRouter()
@@ -36,6 +42,7 @@ def _read(txn: Transaction) -> TransactionRead:
         description=txn.description,
         date=txn.date,
         category_id=txn.category_id,
+        category_source=txn.category_source,
         is_income=txn.is_income,
         metadata=txn.extra,
         created_at=txn.created_at,
@@ -102,14 +109,22 @@ async def create_transaction(
     user: User = Depends(get_current_user),
 ) -> TransactionRead:
     await _check_account(db, payload.account_id, user)
-    if payload.category_id is not None:
-        await get_visible_category(db, payload.category_id, user)
+    category_id, source = payload.category_id, None
+    if category_id is not None:
+        await get_visible_category(db, category_id, user)
+        source = CategorySource.MANUAL
+    else:
+        rules = await active_rules(db, user)
+        rule = await run_in_threadpool(first_match, rules, payload.description, payload.amount)
+        if rule is not None:
+            category_id, source = rule.category_id, CategorySource.RULE
     txn = Transaction(
         account_id=payload.account_id,
         amount=payload.amount,
         description=payload.description,
         date=payload.date,
-        category_id=payload.category_id,
+        category_id=category_id,
+        category_source=source,
         is_income=payload.amount > 0,
         extra=payload.metadata,
     )
@@ -141,6 +156,37 @@ async def list_transactions(
     )
 
 
+@router.post("/categorize", response_model=CategorizeResponse)
+async def categorize_transactions(
+    payload: CategorizeRequest,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> CategorizeResponse:
+    """Apply the user's rules to uncategorized transactions (see `CategorizeRequest`)."""
+    if payload.account_id is not None:
+        await _check_account(db, payload.account_id, user)
+    result = await categorize_for_user(
+        db,
+        user,
+        account_id=payload.account_id,
+        date_from=payload.date_from,
+        date_to=payload.date_to,
+        include_rule_assigned=payload.include_rule_assigned,
+        dry_run=payload.dry_run,
+    )
+    return CategorizeResponse(
+        considered=result.considered,
+        matched=result.matched,
+        updated=result.updated,
+        dry_run=payload.dry_run,
+        truncated=result.truncated,
+        sample=[
+            CategorizeChange(transaction_id=t, category_id=c, rule_id=r)
+            for t, c, r in result.sample
+        ],
+    )
+
+
 @router.get("/{transaction_id}", response_model=TransactionRead)
 async def get_transaction(
     transaction_id: int,
@@ -161,8 +207,10 @@ async def update_transaction(
     changes = payload.model_dump(exclude_unset=True)
     if "account_id" in changes:
         await _check_account(db, changes["account_id"], user)
-    if changes.get("category_id") is not None:
-        await get_visible_category(db, changes["category_id"], user)
+    if "category_id" in changes:
+        if changes["category_id"] is not None:
+            await get_visible_category(db, changes["category_id"], user)
+        txn.category_source = CategorySource.MANUAL if changes["category_id"] else None
     if "amount" in changes:
         txn.is_income = changes["amount"] > 0
     if "metadata" in changes:
