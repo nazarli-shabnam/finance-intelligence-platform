@@ -1,13 +1,12 @@
 """FastAPI application entry point."""
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from starlette.middleware.base import RequestResponseEndpoint
 
 from app.api.v1 import accounts, auth, categories, categorization_rules, dev, health, transactions
 from app.api.v1.transactions import MAX_UPLOAD_BYTES
 from app.config import settings
+from app.core.limits import UploadSizeLimit
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -27,17 +26,13 @@ app.add_middleware(
 )
 
 
-# Reject oversized CSV uploads on the Content-Length header, before the body is parsed or spooled.
-@app.middleware("http")
-async def limit_import_upload_size(
-    request: Request, call_next: RequestResponseEndpoint
-) -> Response:
-    if request.url.path == "/api/v1/transactions/import":
-        declared = request.headers.get("content-length", "")
-        if declared.isdigit() and int(declared) > MAX_UPLOAD_BYTES + 64 * 1024:
-            return JSONResponse({"detail": "The upload is too large"}, status_code=413)
-    return await call_next(request)
-
+# Cut off oversized CSV uploads while they are being received, before the body is parsed or spooled.
+# The extra 64 KiB allows for multipart framing around a file of up to MAX_UPLOAD_BYTES.
+app.add_middleware(
+    UploadSizeLimit,
+    path="/api/v1/transactions/import",
+    max_bytes=MAX_UPLOAD_BYTES + 64 * 1024,
+)
 
 # Include routers
 app.include_router(auth.router, prefix="/api/v1/auth", tags=["Authentication"])

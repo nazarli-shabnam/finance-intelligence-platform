@@ -258,3 +258,30 @@ async def test_declared_content_length_is_rejected_before_parsing(
     headers = {**auth_headers, "content-length": str(50 * 1024 * 1024)}
     r = await client.post(URL, content=b"x", headers=headers)
     assert r.status_code == 413
+
+
+async def test_chunked_upload_without_content_length_is_cut_off(
+    client: AsyncClient, auth_headers: Headers, account_id: int
+) -> None:
+    async def body() -> Any:
+        # Valid multipart framing, then 8 MB of file content that never ends. There is no
+        # Content-Length because the body is streamed.
+        crlf = bytes([13, 10])
+        yield (
+            b"--zz"
+            + crlf
+            + b'Content-Disposition: form-data; name="file"; filename="a.csv"'
+            + crlf
+            + b"Content-Type: text/csv"
+            + crlf
+            + crlf
+        )
+        for _ in range(8):
+            yield b"x" * (1024 * 1024)
+
+    r = await client.post(
+        URL,
+        content=body(),
+        headers={**auth_headers, "content-type": "multipart/form-data; boundary=zz"},
+    )
+    assert r.status_code == 413
