@@ -148,4 +148,5 @@ class CategorizeResponse(BaseModel):
     matched: int
     updated: int
     dry_run: bool
+    truncated: bool = False  # stopped at the time budget; run again to continue
     sample: list[CategorizeChange]

@@ -135,3 +135,52 @@ async def test_list_is_in_evaluation_order(
     tie = await _create(client, auth_headers, category_id, pattern_value="c", priority=0)
     ids = [r["id"] for r in (await client.get(URL, headers=auth_headers)).json()]
     assert ids == [high["id"], low["id"], tie["id"]]
+
+
+async def test_rule_count_is_capped_per_user(
+    client: AsyncClient,
+    auth_headers: Headers,
+    category_id: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.api.v1 import categorization_rules
+
+    monkeypatch.setattr(categorization_rules, "MAX_RULES_PER_USER", 2)
+    await _create(client, auth_headers, category_id, pattern_value="a")
+    await _create(client, auth_headers, category_id, pattern_value="b")
+    r = await client.post(URL, json=body(category_id, pattern_value="c"), headers=auth_headers)
+    assert r.status_code == 409
+
+    other = await register_and_login(client, "other@example.com")
+    assert (
+        await client.post(URL, json=body(category_id, pattern_value="a"), headers=other)
+    ).status_code == 201
+
+
+async def test_regex_rule_count_is_capped_on_create_and_patch(
+    client: AsyncClient,
+    auth_headers: Headers,
+    category_id: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.api.v1 import categorization_rules
+
+    monkeypatch.setattr(categorization_rules, "MAX_REGEX_RULES_PER_USER", 1)
+    await _create(client, auth_headers, category_id, pattern_type="regex", pattern_value="a+")
+    regex_body = body(category_id, pattern_type="regex", pattern_value="b+")
+    assert (await client.post(URL, json=regex_body, headers=auth_headers)).status_code == 409
+
+    keyword = await _create(client, auth_headers, category_id, pattern_value="plain")
+    r = await client.patch(
+        f"{URL}/{keyword['id']}",
+        json={"pattern_type": "regex", "pattern_value": "c+"},
+        headers=auth_headers,
+    )
+    assert r.status_code == 409
+    # Editing an existing regex rule is not "adding" one.
+    rules = (await client.get(URL, headers=auth_headers)).json()
+    existing = next(x for x in rules if x["pattern_type"] == "regex")
+    r = await client.patch(
+        f"{URL}/{existing['id']}", json={"pattern_value": "z+"}, headers=auth_headers
+    )
+    assert r.status_code == 200

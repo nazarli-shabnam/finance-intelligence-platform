@@ -1,18 +1,49 @@
 """Categorization rule endpoints (scoped to the authenticated user)."""
 
-from fastapi import APIRouter, Depends, Response, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_user
 from app.core.exceptions import NotFoundError, ValidationError
 from app.core.rules import validate_pattern
 from app.database import get_db
-from app.models import CategorizationRule, User
+from app.models import CategorizationRule, PatternType, User
 from app.schemas.categorization_rule import RuleCreate, RuleRead, RuleUpdate
 from app.services.category_access import get_visible_category
 
 router = APIRouter()
+
+# Each rule is evaluated for every transaction that is categorized, and regexes are the costly
+# kind, so both are capped per user.
+MAX_RULES_PER_USER = 100
+MAX_REGEX_RULES_PER_USER = 20
+
+
+async def _check_limits(
+    db: AsyncSession, user: User, adding_regex: bool, adding_rule: bool
+) -> None:
+    if adding_rule:
+        total = await db.scalar(
+            select(func.count())
+            .select_from(CategorizationRule)
+            .where(CategorizationRule.user_id == user.id)
+        )
+        if (total or 0) >= MAX_RULES_PER_USER:
+            raise HTTPException(409, f"At most {MAX_RULES_PER_USER} rules are allowed per user")
+    if adding_regex:
+        regexes = await db.scalar(
+            select(func.count())
+            .select_from(CategorizationRule)
+            .where(
+                CategorizationRule.user_id == user.id,
+                CategorizationRule.pattern_type == PatternType.REGEX,
+            )
+        )
+        if (regexes or 0) >= MAX_REGEX_RULES_PER_USER:
+            raise HTTPException(
+                409, f"At most {MAX_REGEX_RULES_PER_USER} regex rules are allowed per user"
+            )
 
 
 async def _get_owned(db: AsyncSession, rule_id: int, user: User) -> CategorizationRule:
@@ -33,6 +64,9 @@ async def create_rule(
     user: User = Depends(get_current_user),
 ) -> CategorizationRule:
     await get_visible_category(db, payload.category_id, user)
+    await _check_limits(
+        db, user, adding_regex=payload.pattern_type is PatternType.REGEX, adding_rule=True
+    )
     rule = CategorizationRule(user_id=user.id, **payload.model_dump())
     db.add(rule)
     await db.commit()
@@ -80,6 +114,13 @@ async def update_rule(
         )
     except ValueError as exc:
         raise ValidationError(str(exc)) from None
+    becomes_regex = changes.get("pattern_type") is PatternType.REGEX
+    await _check_limits(
+        db,
+        user,
+        adding_regex=becomes_regex and rule.pattern_type is not PatternType.REGEX,
+        adding_rule=False,
+    )
     for field, value in changes.items():
         setattr(rule, field, value)
     await db.commit()

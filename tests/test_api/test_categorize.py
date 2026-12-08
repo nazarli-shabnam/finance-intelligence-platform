@@ -294,3 +294,25 @@ async def test_bulk_handles_more_than_one_chunk(
     ).all()
     assert len(rows) == 600
     assert {r.category_source for r in rows} == {CategorySource.RULE}
+
+
+async def test_bulk_stops_at_time_budget_and_can_be_resumed(
+    client: AsyncClient,
+    auth_headers: Headers,
+    account_id: int,
+    cats: dict[str, int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services import categorization
+
+    await _txn(client, auth_headers, account_id, "coffee")  # created before the rule exists
+    await _rule(client, auth_headers, cats["food"], "keyword", "coffee")
+
+    monkeypatch.setattr(categorization, "BULK_TIME_BUDGET_SECONDS", -1.0)  # already expired
+    cut_off = await _bulk(client, auth_headers)
+    assert cut_off["truncated"] is True
+    assert cut_off["updated"] == 0
+
+    monkeypatch.undo()
+    resumed = await _bulk(client, auth_headers)
+    assert (resumed["truncated"], resumed["updated"]) == (False, 1)

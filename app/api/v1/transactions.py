@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy import Select, asc, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.api.dependencies import get_current_user
 from app.core.exceptions import NotFoundError
@@ -113,7 +114,8 @@ async def create_transaction(
         await get_visible_category(db, category_id, user)
         source = CategorySource.MANUAL
     else:
-        rule = first_match(await active_rules(db, user), payload.description, payload.amount)
+        rules = await active_rules(db, user)
+        rule = await run_in_threadpool(first_match, rules, payload.description, payload.amount)
         if rule is not None:
             category_id, source = rule.category_id, CategorySource.RULE
     txn = Transaction(
@@ -177,6 +179,7 @@ async def categorize_transactions(
         matched=result.matched,
         updated=result.updated,
         dry_run=payload.dry_run,
+        truncated=result.truncated,
         sample=[
             CategorizeChange(transaction_id=t, category_id=c, rule_id=r)
             for t, c, r in result.sample

@@ -110,7 +110,7 @@ Things to know:
 
 - A category you set yourself is never changed by rules. Each transaction reports `category_source` as `manual`, `rule`, or `null` when uncategorized.
 - Editing a transaction, or adding or changing rules, does not re-categorize anything by itself. Call `POST /transactions/categorize` to apply your rules to existing transactions. By default it only looks at uncategorized ones; pass `include_rule_assigned: true` to re-evaluate rule-assigned ones too, `dry_run: true` to preview, and `account_id`, `date_from` or `date_to` to narrow the scope.
-- Regular expressions are limited to 200 characters and each match is cut off after 50 ms, so a pathological pattern cannot stall the API. A rule that times out is treated as not matching.
+- Regular expressions are limited to 200 characters and each match is cut off after 50 ms; a rule that times out is treated as not matching. Each user can have at most 100 rules, 20 of them regexes. Matching runs in a worker thread, and a bulk run stops after 10 seconds and reports `truncated: true`; since processed transactions are no longer uncategorized, running it again carries on where it stopped.
 
 ## Development
 
