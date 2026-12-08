@@ -83,6 +83,8 @@ All routes are under `/api/v1`. Everything except registration, login, refresh a
 | POST | `/transactions/categorize` | Apply your rules to existing transactions |
 | POST | `/transactions/import` | Import a bank CSV into one of your accounts |
 | POST | `/dev/mock-data` | Fill an account with fake transactions (development only) |
+| GET | `/insights/spending-by-category` | Where your money went, compared with the previous period |
+| GET | `/insights/monthly` | Income, expenses, net and savings rate per month |
 | GET | `/health-score` | Your 0-100 financial health score with a breakdown |
 | GET | `/health` | Liveness check |
 
@@ -130,6 +132,16 @@ Between those limits points rise linearly. The label is `poor` (below 40), `fair
 - With no income in the period, or fewer than 5 transactions, the score is `null` with label `insufficient_data` and a `reason`.
 - `data_quality` shows how many transactions were scored and what share of expenses is uncategorized, which tells you how much to trust the discretionary factor.
 - Known limits: a refund counts as income, and amounts from accounts in different currencies are added together as they are.
+
+## Insights
+
+Two read-only reports over your own transactions. Both take an optional `account_id` and use the same money rules as the health score, so the numbers agree: positive amounts are income, negative amounts are expenses, and anything in `Savings & Transfers` counts as neither.
+
+`GET /api/v1/insights/spending-by-category` covers the last 90 days by default (`date_from` and `date_to`, at most 366 days) and compares it with the preceding period of the same length. Each category reports its `total`, `share` of all spending, `transaction_count`, `previous_total` and `change_pct` (`null` when the previous total was zero). `group_by=parent` (default) rolls subcategories into their top-level category; `group_by=category` keeps them apart. Spending with no category appears as one row with a `null` id.
+
+`GET /api/v1/insights/monthly?months=12` returns the last 1 to 24 calendar months, oldest first, including months with no activity: `income`, `expenses`, `net` and `savings_rate` (`null` when there was no income).
+
+A refund is not netted against the category it came from, and accounts in different currencies are added together as they are.
 
 ## Importing a CSV
 

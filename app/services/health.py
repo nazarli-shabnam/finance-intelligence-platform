@@ -3,36 +3,17 @@
 import datetime as dt
 from decimal import Decimal
 
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.health_score import score_health
-from app.models import Account, Category, Transaction, User
-from app.schemas.health_score import (
-    DataQuality,
-    HealthScoreResponse,
-    Period,
-    ScoreComponent,
-)
+from app.models import User
+from app.schemas.common import Period
+from app.schemas.health_score import DataQuality, HealthScoreResponse, ScoreComponent
+from app.services.cashflow import fetch_flows, global_names, is_discretionary, is_transfer
 from app.services.category_access import visible_categories
 
-TRANSFER_ROOT = "Savings & Transfers"
-DISCRETIONARY_NAMES = {"Entertainment", "Shopping", "Restaurants"}
 CENT = Decimal("0.01")
 RATIO = Decimal("0.0001")
-
-
-def _global_names(category_id: int | None, cats: dict[int, Category]) -> set[str]:
-    """Names of the category and its ancestors that are global defaults."""
-    names: set[str] = set()
-    seen: set[int] = set()
-    while category_id is not None and category_id in cats and category_id not in seen:
-        seen.add(category_id)
-        cat = cats[category_id]
-        if cat.user_id is None:
-            names.add(cat.name)
-        category_id = cat.parent_id
-    return names
 
 
 async def compute_health_score(
@@ -43,38 +24,23 @@ async def compute_health_score(
     date_from: dt.date,
     date_to: dt.date,
 ) -> HealthScoreResponse:
-    is_positive = Transaction.amount > 0
-    stmt = (
-        select(Transaction.category_id, is_positive, func.sum(Transaction.amount), func.count())
-        .join(Account, Account.id == Transaction.account_id)
-        .where(
-            Account.user_id == user.id,
-            Transaction.date >= date_from,
-            Transaction.date <= date_to,
-        )
-        .group_by(Transaction.category_id, is_positive)
-    )
-    if account_id is not None:
-        stmt = stmt.where(Transaction.account_id == account_id)
-    rows = (await db.execute(stmt)).all()
-
+    flows = await fetch_flows(db, user, account_id=account_id, date_from=date_from, date_to=date_to)
     cats = await visible_categories(db, user)
     income = expenses = discretionary = transfers = uncategorized = Decimal(0)
     count = 0
-    for category_id, positive, total, n in rows:
-        count += n
-        total = Decimal(total)
-        names = _global_names(category_id, cats)
-        if TRANSFER_ROOT in names:
-            transfers += abs(total)
-        elif positive:
-            income += total
+    for flow in flows:
+        count += flow.count
+        names = global_names(flow.category_id, cats)
+        if is_transfer(names):
+            transfers += abs(flow.total)
+        elif flow.positive:
+            income += flow.total
         else:
-            expenses += -total
-            if names & DISCRETIONARY_NAMES:
-                discretionary += -total
-            if category_id is None:
-                uncategorized += -total
+            expenses += -flow.total
+            if is_discretionary(names):
+                discretionary += -flow.total
+            if flow.category_id is None:
+                uncategorized += -flow.total
 
     result = score_health(income, expenses, discretionary, count)
     return HealthScoreResponse(
