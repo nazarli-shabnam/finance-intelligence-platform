@@ -14,8 +14,8 @@ The project is under active development, one vertical slice at a time. Each slic
 | --- | --- |
 | Authentication (JWT access and refresh tokens) | Done |
 | Accounts with computed balances | Done |
-| Categories (hierarchical, with defaults) | Next |
-| Transactions (filtering, search, pagination) | Planned |
+| Categories (hierarchical, with defaults) | Done |
+| Transactions (filtering, search, pagination) | Next |
 | Rule-based categorization | Planned |
 | CSV import | Planned |
 | Financial health score | Planned |
@@ -74,6 +74,8 @@ All routes are under `/api/v1`. Everything except registration, login, refresh a
 | GET | `/auth/me` | The authenticated user |
 | GET, POST | `/accounts` | List or create your accounts |
 | GET, PATCH, DELETE | `/accounts/{id}` | Read, rename or delete one account |
+| GET, POST | `/categories` | List (as a tree) or create categories |
+| GET, PATCH, DELETE | `/categories/{id}` | Read, edit or delete one category |
 | GET | `/health` | Liveness check |
 
 A few behaviours worth knowing:
@@ -81,6 +83,7 @@ A few behaviours worth knowing:
 - Other users' resources return 404, not 403, so ids cannot be probed.
 - Transaction amounts are signed (income positive, expenses negative). An account's balance is the sum of its transactions, computed in SQL.
 - Deleting an account deletes its transactions.
+- Categories come in two kinds: global defaults seeded by a migration (read-only, visible to everyone) and your own, which can be nested under a default or one of your own. A category with subcategories cannot be deleted, and deleting one leaves its transactions uncategorized.
 
 ## Development
 

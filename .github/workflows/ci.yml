@@ -88,6 +88,17 @@ jobs:
           fi
           alembic upgrade head
           alembic check
+          python - <<'PY'
+          import asyncio, asyncpg
+
+          async def main() -> None:
+              conn = await asyncpg.connect("postgresql://postgres:postgres@localhost:5432/finance_db")
+              count = await conn.fetchval("select count(*) from categories where user_id is null")
+              await conn.close()
+              assert count >= 10, f"default categories were not seeded (found {count})"
+
+          asyncio.run(main())
+          PY
           alembic downgrade base
           alembic upgrade head
 
