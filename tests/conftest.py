@@ -52,3 +52,16 @@ async def client(db_session: AsyncSession):
         yield ac
 
     app.dependency_overrides.clear()
+
+
+async def register_and_login(client: AsyncClient, email: str) -> dict[str, str]:
+    """Create a user and return Authorization headers for it."""
+    password = "correct-horse-battery"
+    await client.post("/api/v1/auth/register", json={"email": email, "password": password})
+    r = await client.post("/api/v1/auth/login", data={"username": email, "password": password})
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+@pytest.fixture
+async def auth_headers(client: AsyncClient) -> dict[str, str]:
+    return await register_and_login(client, "owner@example.com")
