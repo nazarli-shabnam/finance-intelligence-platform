@@ -23,3 +23,6 @@ python_version = "3.11"
 strict = true
 plugins = ["pydantic.mypy"]
 packages = ["app"]
+
+[tool.coverage.run]
+concurrency = ["greenlet", "thread"]

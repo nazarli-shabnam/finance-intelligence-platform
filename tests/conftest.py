@@ -3,6 +3,7 @@
 import os
 
 import pytest
+from sqlalchemy import event
 
 os.environ.setdefault("SECRET_KEY", "test-secret-key-not-for-production")
 from httpx import ASGITransport, AsyncClient
@@ -25,6 +26,13 @@ async def db_session():
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def _enable_sqlite_fks(dbapi_connection, _record):  # type: ignore[no-untyped-def]
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
     async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
     async with engine.begin() as conn:
