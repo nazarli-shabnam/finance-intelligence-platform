@@ -3,7 +3,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1 import accounts, auth, categories, health
+from app.api.v1 import accounts, auth, categories, health, transactions
 from app.config import settings
 
 app = FastAPI(
@@ -28,8 +28,7 @@ app.include_router(auth.router, prefix="/api/v1/auth", tags=["Authentication"])
 app.include_router(health.router, prefix="/api/v1", tags=["Health"])
 app.include_router(accounts.router, prefix="/api/v1/accounts", tags=["Accounts"])
 app.include_router(categories.router, prefix="/api/v1/categories", tags=["Categories"])
-# TODO: Add other routers as we implement them
-# app.include_router(transactions.router, prefix="/api/v1/transactions", tags=["Transactions"])
+app.include_router(transactions.router, prefix="/api/v1/transactions", tags=["Transactions"])
 
 
 @app.get("/")
