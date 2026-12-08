@@ -83,6 +83,7 @@ All routes are under `/api/v1`. Everything except registration, login, refresh a
 | POST | `/transactions/categorize` | Apply your rules to existing transactions |
 | POST | `/transactions/import` | Import a bank CSV into one of your accounts |
 | POST | `/dev/mock-data` | Fill an account with fake transactions (development only) |
+| GET | `/health-score` | Your 0-100 financial health score with a breakdown |
 | GET | `/health` | Liveness check |
 
 A few behaviours worth knowing:
@@ -113,6 +114,22 @@ Things to know:
 - A category you set yourself is never changed by rules. Each transaction reports `category_source` as `manual`, `rule`, or `null` when uncategorized.
 - Editing a transaction, or adding or changing rules, does not re-categorize anything by itself. Call `POST /transactions/categorize` to apply your rules to existing transactions. By default it only looks at uncategorized ones; pass `include_rule_assigned: true` to re-evaluate rule-assigned ones too, `dry_run: true` to preview, and `account_id`, `date_from` or `date_to` to narrow the scope.
 - Regular expressions are limited to 200 characters and each match is cut off after 50 ms; a rule that times out is treated as not matching. Each user can have at most 100 rules, 20 of them regexes. Matching runs in a worker thread, and a bulk run stops after 10 seconds and reports `truncated: true`; since processed transactions are no longer uncategorized, running it again carries on where it stopped.
+
+## Health score
+
+`GET /api/v1/health-score` scores your finances from 0 to 100 for a period: the last 90 days by default, or `date_from` and `date_to` (at most 366 days), optionally for one `account_id`. The formula is deliberately simple and every point is explained in the response.
+
+| Factor | Points | Full marks | Zero points |
+| --- | --- | --- | --- |
+| Savings rate: (income - expenses) / income | 70 | 20% or more | 0% or less |
+| Discretionary share of expenses (Entertainment, Shopping, Restaurants) | 30 | 30% or less | 60% or more |
+
+Between those limits points rise linearly. The label is `poor` (below 40), `fair` (below 60), `good` (below 80) or `excellent`.
+
+- Anything in the `Savings & Transfers` category is left out of income and expenses and reported as `transfers`, so moving money between your own accounts does not distort the score.
+- With no income in the period, or fewer than 5 transactions, the score is `null` with label `insufficient_data` and a `reason`.
+- `data_quality` shows how many transactions were scored and what share of expenses is uncategorized, which tells you how much to trust the discretionary factor.
+- Known limits: a refund counts as income, and amounts from accounts in different currencies are added together as they are.
 
 ## Importing a CSV
 

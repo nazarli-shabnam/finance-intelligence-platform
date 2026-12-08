@@ -3,7 +3,16 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1 import accounts, auth, categories, categorization_rules, dev, health, transactions
+from app.api.v1 import (
+    accounts,
+    auth,
+    categories,
+    categorization_rules,
+    dev,
+    health,
+    health_score,
+    transactions,
+)
 from app.api.v1.transactions import MAX_UPLOAD_BYTES
 from app.config import settings
 from app.core.limits import UploadSizeLimit
@@ -39,6 +48,7 @@ app.include_router(auth.router, prefix="/api/v1/auth", tags=["Authentication"])
 app.include_router(health.router, prefix="/api/v1", tags=["Health"])
 app.include_router(accounts.router, prefix="/api/v1/accounts", tags=["Accounts"])
 app.include_router(categories.router, prefix="/api/v1/categories", tags=["Categories"])
+app.include_router(health_score.router, prefix="/api/v1/health-score", tags=["Health score"])
 app.include_router(dev.router, prefix="/api/v1/dev", tags=["Development"])
 app.include_router(
     categorization_rules.router,
