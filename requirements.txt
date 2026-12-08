@@ -23,3 +23,6 @@ python-dateutil>=2.9,<3.0
 
 # Rate Limiting
 slowapi>=0.1.9,<1.0
+
+# User-supplied regexes need a match timeout (stdlib re has none)
+regex>=2024.0

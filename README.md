@@ -78,6 +78,9 @@ All routes are under `/api/v1`. Everything except registration, login, refresh a
 | GET, PATCH, DELETE | `/categories/{id}` | Read, edit or delete one category |
 | GET, POST | `/transactions` | List (filter, search, sort, paginate) or create transactions |
 | GET, PATCH, DELETE | `/transactions/{id}` | Read, edit or delete one transaction |
+| GET, POST | `/categorization-rules` | List (in evaluation order) or create rules |
+| GET, PATCH, DELETE | `/categorization-rules/{id}` | Read, edit or delete one rule |
+| POST | `/transactions/categorize` | Apply your rules to existing transactions |
 | GET | `/health` | Liveness check |
 
 A few behaviours worth knowing:
@@ -88,6 +91,26 @@ A few behaviours worth knowing:
 - `is_income` on a transaction is derived from the sign of `amount` and cannot be set directly. Zero amounts are rejected, and amounts allow at most two decimal places.
 - `GET /transactions` accepts `account_id`, `category_id`, `uncategorized`, `is_income`, `date_from`, `date_to` (inclusive), `min_amount`, `max_amount`, `q` (case-insensitive substring of the description), `sort_by` (`date`, `amount`, `created_at`), `order`, `limit` (1-200, default 50) and `offset`. The response is `{items, total, limit, offset}`; ties are ordered by id so pages are stable.
 - Categories come in two kinds: global defaults seeded by a migration (read-only, visible to everyone) and your own, which can be nested under a default or one of your own. A category with subcategories cannot be deleted, and deleting one leaves its transactions uncategorized.
+
+## Categorization rules
+
+A rule maps a pattern to one of your categories. When you create a transaction without a category, your active rules are tried in order (highest `priority` first, then oldest first) and the first match sets the category.
+
+| `pattern_type` | `pattern_value` | Matches |
+| --- | --- | --- |
+| `keyword` | `coffee` | Descriptions containing the text, ignoring case |
+| `regex` | `^(uber|lyft)` | Descriptions where the expression is found, ignoring case |
+| `amount` | `..-250`, `100..`, `10..20.50` | Signed amounts in an inclusive range; either end may be left out |
+
+```bash
+curl -X POST localhost:8000/api/v1/categorization-rules   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json'   -d '{"category_id": 3, "pattern_type": "keyword", "pattern_value": "coffee", "priority": 10}'
+```
+
+Things to know:
+
+- A category you set yourself is never changed by rules. Each transaction reports `category_source` as `manual`, `rule`, or `null` when uncategorized.
+- Editing a transaction, or adding or changing rules, does not re-categorize anything by itself. Call `POST /transactions/categorize` to apply your rules to existing transactions. By default it only looks at uncategorized ones; pass `include_rule_assigned: true` to re-evaluate rule-assigned ones too, `dry_run: true` to preview, and `account_id`, `date_from` or `date_to` to narrow the scope.
+- Regular expressions are limited to 200 characters and each match is cut off after 50 ms, so a pathological pattern cannot stall the API. A rule that times out is treated as not matching.
 
 ## Development
 

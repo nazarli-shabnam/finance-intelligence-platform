@@ -1,0 +1,99 @@
+"""Categorization rule endpoints (scoped to the authenticated user)."""
+
+from fastapi import APIRouter, Depends, Response, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.dependencies import get_current_user
+from app.core.exceptions import NotFoundError, ValidationError
+from app.core.rules import validate_pattern
+from app.database import get_db
+from app.models import CategorizationRule, User
+from app.schemas.categorization_rule import RuleCreate, RuleRead, RuleUpdate
+from app.services.category_access import get_visible_category
+
+router = APIRouter()
+
+
+async def _get_owned(db: AsyncSession, rule_id: int, user: User) -> CategorizationRule:
+    rule = await db.scalar(
+        select(CategorizationRule).where(
+            CategorizationRule.id == rule_id, CategorizationRule.user_id == user.id
+        )
+    )
+    if rule is None:
+        raise NotFoundError("Rule", str(rule_id))
+    return rule
+
+
+@router.post("", response_model=RuleRead, status_code=status.HTTP_201_CREATED)
+async def create_rule(
+    payload: RuleCreate,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> CategorizationRule:
+    await get_visible_category(db, payload.category_id, user)
+    rule = CategorizationRule(user_id=user.id, **payload.model_dump())
+    db.add(rule)
+    await db.commit()
+    await db.refresh(rule)
+    return rule
+
+
+@router.get("", response_model=list[RuleRead])
+async def list_rules(
+    db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+) -> list[CategorizationRule]:
+    """Rules in evaluation order: highest priority first, then oldest first."""
+    rows = await db.scalars(
+        select(CategorizationRule)
+        .where(CategorizationRule.user_id == user.id)
+        .order_by(CategorizationRule.priority.desc(), CategorizationRule.id.asc())
+    )
+    return list(rows)
+
+
+@router.get("/{rule_id}", response_model=RuleRead)
+async def get_rule(
+    rule_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> CategorizationRule:
+    return await _get_owned(db, rule_id, user)
+
+
+@router.patch("/{rule_id}", response_model=RuleRead)
+async def update_rule(
+    rule_id: int,
+    payload: RuleUpdate,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> CategorizationRule:
+    rule = await _get_owned(db, rule_id, user)
+    changes = payload.model_dump(exclude_unset=True)
+    if "category_id" in changes:
+        await get_visible_category(db, changes["category_id"], user)
+    try:
+        validate_pattern(
+            changes.get("pattern_type", rule.pattern_type),
+            changes.get("pattern_value", rule.pattern_value),
+        )
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from None
+    for field, value in changes.items():
+        setattr(rule, field, value)
+    await db.commit()
+    await db.refresh(rule)
+    return rule
+
+
+@router.delete("/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_rule(
+    rule_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> Response:
+    rule = await _get_owned(db, rule_id, user)
+    await db.delete(rule)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

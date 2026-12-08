@@ -14,6 +14,8 @@ from pydantic import (
     model_validator,
 )
 
+from app.models.transaction import CategorySource
+
 Amount = Annotated[Decimal, Field(max_digits=12, decimal_places=2)]
 Description = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 MAX_METADATA_BYTES = 4096
@@ -71,6 +73,7 @@ class TransactionRead(BaseModel):
     description: str
     date: dt.date
     category_id: int | None
+    category_source: CategorySource | None
     is_income: bool
     metadata: dict[str, Any] | None
     created_at: dt.datetime
@@ -116,3 +119,33 @@ class TransactionPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class CategorizeRequest(BaseModel):
+    """Run categorization rules over existing transactions. Manual categories are never changed."""
+
+    account_id: int | None = None
+    date_from: dt.date | None = None
+    date_to: dt.date | None = None
+    include_rule_assigned: bool = False
+    dry_run: bool = False
+
+    @model_validator(mode="after")
+    def _check_dates(self) -> Self:
+        if self.date_from and self.date_to and self.date_from > self.date_to:
+            raise ValueError("date_from must not be after date_to")
+        return self
+
+
+class CategorizeChange(BaseModel):
+    transaction_id: int
+    category_id: int
+    rule_id: int
+
+
+class CategorizeResponse(BaseModel):
+    considered: int
+    matched: int
+    updated: int
+    dry_run: bool
+    sample: list[CategorizeChange]

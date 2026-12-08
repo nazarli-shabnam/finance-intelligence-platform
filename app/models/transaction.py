@@ -1,14 +1,22 @@
 """Transaction model."""
 
+import enum
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Index, Numeric, String, func
+from sqlalchemy import JSON, Boolean, Date, DateTime, Enum, ForeignKey, Index, Numeric, String, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+
+
+class CategorySource(enum.StrEnum):
+    """Who assigned a transaction's category. NULL means uncategorized."""
+
+    MANUAL = "manual"
+    RULE = "rule"
 
 
 class Transaction(Base):
@@ -22,6 +30,14 @@ class Transaction(Base):
     date: Mapped[date] = mapped_column(Date)
     category_id: Mapped[int | None] = mapped_column(
         ForeignKey("categories.id", ondelete="SET NULL"), index=True
+    )
+    category_source: Mapped[CategorySource | None] = mapped_column(
+        Enum(
+            CategorySource,
+            native_enum=False,
+            length=10,
+            values_callable=lambda e: [m.value for m in e],
+        )
     )
     is_income: Mapped[bool] = mapped_column(Boolean, default=False)
     extra: Mapped[dict[str, Any] | None] = mapped_column(
