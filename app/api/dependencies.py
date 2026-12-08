@@ -41,6 +41,7 @@ async def get_current_user(
 
 DEFAULT_WINDOW_DAYS = 90
 MAX_WINDOW_DAYS = 366
+EARLIEST_DATE = dt.date(1900, 1, 1)  # keeps the previous-period arithmetic far from date.min
 
 
 async def get_period(
@@ -52,6 +53,8 @@ async def get_period(
     start = date_from or end - dt.timedelta(days=DEFAULT_WINDOW_DAYS - 1)
     if start > end:
         raise ValidationError("date_from must not be after date_to")
+    if start < EARLIEST_DATE:
+        raise ValidationError(f"date_from must not be before {EARLIEST_DATE.isoformat()}")
     if (end - start).days + 1 > MAX_WINDOW_DAYS:
         raise ValidationError(f"The period may span at most {MAX_WINDOW_DAYS} days")
     return Period(date_from=start, date_to=end)

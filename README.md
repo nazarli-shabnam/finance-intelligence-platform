@@ -137,7 +137,7 @@ Between those limits points rise linearly. The label is `poor` (below 40), `fair
 
 Two read-only reports over your own transactions. Both take an optional `account_id` and use the same money rules as the health score, so the numbers agree: positive amounts are income, negative amounts are expenses, and anything in `Savings & Transfers` counts as neither.
 
-`GET /api/v1/insights/spending-by-category` covers the last 90 days by default (`date_from` and `date_to`, at most 366 days) and compares it with the preceding period of the same length. Each category reports its `total`, `share` of all spending, `transaction_count`, `previous_total` and `change_pct` (`null` when the previous total was zero). `group_by=parent` (default) rolls subcategories into their top-level category; `group_by=category` keeps them apart. Spending with no category appears as one row with a `null` id.
+`GET /api/v1/insights/spending-by-category` covers the last 90 days by default (`date_from` and `date_to`, at most 366 days, not before 1900-01-01) and compares it with the preceding period of the same length. Each category reports its `total`, `share` of all spending, `transaction_count`, `previous_total` and `change_pct` (`null` when the previous total was zero). `group_by=parent` (default) rolls subcategories into their top-level category; `group_by=category` keeps them apart. Spending with no category appears as one row with a `null` id.
 
 `GET /api/v1/insights/monthly?months=12` returns the last 1 to 24 calendar months, oldest first, including months with no activity: `income`, `expenses`, `net` and `savings_rate` (`null` when there was no income).
 

@@ -208,3 +208,14 @@ async def test_monthly_default_is_twelve_months_for_a_new_user(
     months = (await client.get(MONTHLY, headers=auth_headers)).json()["months"]
     assert len(months) == 12
     assert all(m["income"] == "0.00" and m["savings_rate"] is None for m in months)
+
+
+@pytest.mark.parametrize("url", [SPENDING, "/api/v1/health-score"])
+async def test_dates_before_1900_are_rejected_not_a_server_error(
+    client: AsyncClient, auth_headers: Headers, url: str
+) -> None:
+    for query in ("date_from=0001-01-01&date_to=0001-02-01", "date_from=1899-12-31"):
+        r = await client.get(f"{url}?{query}", headers=auth_headers)
+        assert r.status_code == 422, r.text
+    ok = await client.get(f"{url}?date_from=1900-01-01&date_to=1900-01-31", headers=auth_headers)
+    assert ok.status_code == 200
