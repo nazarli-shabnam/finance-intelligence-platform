@@ -16,9 +16,11 @@ The project is under active development, one vertical slice at a time. Each slic
 | Accounts with computed balances | Done |
 | Categories (hierarchical, with defaults) | Done |
 | Transactions (filtering, search, pagination) | Done |
-| Rule-based categorization | Next |
-| CSV import | Planned |
-| Financial health score | Planned |
+| Rule-based categorization (keyword, regex, amount) | Done |
+| CSV import and mock data generator | Done |
+| Financial health score | Done |
+| Spending insights (by category, monthly) | Done |
+| Rate limiting, request logging, error handling | Done |
 
 ## Getting started
 
@@ -186,7 +188,7 @@ Settings come from environment variables or a `.env` file (see `.env.example`).
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `SECRET_KEY` | none, required | Signs JWTs. Use at least 32 random bytes |
+| `SECRET_KEY` | none, required | Signs JWTs. At least 32 characters, or the app refuses to start |
 | `DATABASE_URL` | local PostgreSQL on 5433 | Async SQLAlchemy URL (`postgresql+asyncpg://...`) |
 | `ENVIRONMENT` | `production` | Set to `development` to enable the dev-only mock-data endpoint |
 | `ACCESS_TOKEN_EXPIRE_MINUTES`, `REFRESH_TOKEN_EXPIRE_DAYS` | 30, 7 | Token lifetimes |
@@ -249,7 +251,9 @@ tests/           pytest suite
 
 ## Roadmap
 
-After the slices in the status table: spending patterns, recurring-transaction and duplicate detection, anomaly detection, budgets and cash-flow forecasting, and optionally bank connections through an open banking provider.
+Everything in the status table is built and tested. Not started: budgets, recurring-transaction and duplicate detection, anomaly detection, cash-flow forecasting, and optionally bank connections through an open banking provider. The insights endpoints and the shared aggregation in `app/services/cashflow.py` are the intended base for the first three.
+
+Known limits: a refund counts as income and is not netted against its category; accounts in different currencies are summed as-is; refresh tokens are stateless, so they cannot be revoked before they expire.
 
 ## License
 

@@ -1,6 +1,9 @@
 """Application configuration."""
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+MIN_SECRET_KEY_LENGTH = 32
 
 
 class Settings(BaseSettings):
@@ -34,6 +37,16 @@ class Settings(BaseSettings):
 
     # Logging
     LOG_LEVEL: str = "INFO"
+
+    @field_validator("SECRET_KEY")
+    @classmethod
+    def _secret_key_is_strong(cls, value: str) -> str:
+        if len(value) < MIN_SECRET_KEY_LENGTH:
+            raise ValueError(
+                f"SECRET_KEY must be at least {MIN_SECRET_KEY_LENGTH} characters; generate one "
+                'with: python -c "import secrets; print(secrets.token_urlsafe(48))"'
+            )
+        return value
 
     model_config = SettingsConfigDict(env_file=".env", case_sensitive=True)
 
