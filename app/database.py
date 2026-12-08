@@ -12,6 +12,7 @@ engine = create_async_engine(
     settings.DATABASE_URL,
     echo=settings.DATABASE_ECHO,
     future=True,
+    hide_parameters=True,  # keep emails and password hashes out of logged SQL errors
 )
 
 # Create async session factory

@@ -26,12 +26,14 @@ class Settings(BaseSettings):
     # CORS
     CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://localhost:8000"]
 
-    # Rate Limiting
+    # Rate limiting (per client IP). Use a redis:// URL to share counters between workers.
     RATE_LIMIT_ENABLED: bool = True
-    RATE_LIMIT_PER_MINUTE: int = 60
+    RATE_LIMIT_PER_MINUTE: int = 120
+    AUTH_RATE_LIMIT_PER_MINUTE: int = 10  # login, register, refresh
+    RATE_LIMIT_STORAGE_URL: str = "async+memory://"
 
-    # Redis
-    REDIS_URL: str = "redis://localhost:6379/0"
+    # Logging
+    LOG_LEVEL: str = "INFO"
 
     model_config = SettingsConfigDict(env_file=".env", case_sensitive=True)
 

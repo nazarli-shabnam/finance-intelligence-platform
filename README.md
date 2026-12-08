@@ -38,7 +38,7 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 
 docker compose -f docker/docker-compose.yml up -d postgres
 alembic upgrade head
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --no-access-log
 ```
 
 The database listens on host port 5433 so it does not clash with a PostgreSQL install on the default port. The API is at <http://localhost:8000>, with interactive docs at `/docs` and `/redoc`.
@@ -168,6 +168,31 @@ python -m app.utils.mock_data --rows 500 --seed 1 > sample.csv
 
 With `ENVIRONMENT=development` (as in `.env.example`), `POST /api/v1/dev/mock-data` fills an account with fake transactions directly. The endpoint returns 404 in any other environment, and the setting defaults to `production`.
 
+## Configuration
+
+Settings come from environment variables or a `.env` file (see `.env.example`).
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SECRET_KEY` | none, required | Signs JWTs. Use at least 32 random bytes |
+| `DATABASE_URL` | local PostgreSQL on 5433 | Async SQLAlchemy URL (`postgresql+asyncpg://...`) |
+| `ENVIRONMENT` | `production` | Set to `development` to enable the dev-only mock-data endpoint |
+| `ACCESS_TOKEN_EXPIRE_MINUTES`, `REFRESH_TOKEN_EXPIRE_DAYS` | 30, 7 | Token lifetimes |
+| `BCRYPT_ROUNDS` | 12 | Password hashing cost |
+| `CORS_ORIGINS` | localhost:3000 and :8000 | JSON list of allowed origins |
+| `RATE_LIMIT_ENABLED` | `true` | Turn rate limiting off (for example in tests) |
+| `RATE_LIMIT_PER_MINUTE` | 120 | Requests per client IP per minute for the API |
+| `AUTH_RATE_LIMIT_PER_MINUTE` | 10 | Same, for login, register and refresh |
+| `RATE_LIMIT_STORAGE_URL` | `async+memory://` | Use `async+redis://host:6379` to share counters between workers |
+| `LOG_LEVEL` | `INFO` | Level for the `app.*` loggers |
+
+## Operations
+
+- **Errors** have one shape: `{"detail": ...}`, where `detail` is a message (or a list of field errors for a 422). Rate limit (429) and unexpected (500) responses add a `request_id`. A 500 never exposes internals; the traceback goes to the log under the same id.
+- **Request IDs**: every response carries `X-Request-ID`. A client-supplied one (up to 64 letters, digits, `.`, `_`, `-`) is reused, which lets you follow a call through a proxy.
+- **Access log**: one line per request with method, path, status, duration and id. Query strings, headers and bodies are never logged. Start uvicorn with `--no-access-log`, since its own access log includes query strings.
+- **Rate limits** are fixed one-minute windows per client IP, and `/health` is exempt. A blocked request gets 429 with `Retry-After`. The default in-memory storage is per process; with several workers, or to survive restarts, point `RATE_LIMIT_STORAGE_URL` at Redis. Behind a reverse proxy, start uvicorn with `--proxy-headers --forwarded-allow-ips=<proxy ip>`, otherwise every client looks like the proxy. Also set a request body size limit at the proxy, since the 5 MB import limit is enforced inside the app.
+
 ## Development
 
 CI runs exactly these commands, so running them locally before you push avoids surprises:
@@ -199,7 +224,10 @@ app/
   config.py      settings, read from the environment / .env
   database.py    async engine, session dependency, declarative Base
   api/           route handlers (v1/) and shared dependencies
-  core/          password hashing, JWT helpers, exception types
+  core/          security, exceptions, rule matching, health score formula,
+                 rate limiting, request logging, upload size limit (all framework-light)
+  services/      database-backed logic shared by routes (categorization, import, health score)
+  utils/         pure helpers: CSV parser, mock data generator
   models/        SQLAlchemy models
   schemas/       Pydantic request and response models
 alembic/         migrations
