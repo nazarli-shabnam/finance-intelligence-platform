@@ -12,7 +12,7 @@ aiosqlite>=0.20,<1.0
 ruff>=0.5
 black>=24.0
 mypy>=2.4.1
-types-python-dateutil>=2.9
+types-python-dateutil>=2.9.0.20261122
 types-regex
 
 # Development Tools
