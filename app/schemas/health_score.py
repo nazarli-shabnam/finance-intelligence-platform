@@ -1,14 +1,10 @@
 """Schemas for the health score endpoint."""
 
-import datetime as dt
 from decimal import Decimal
 
 from pydantic import BaseModel
 
-
-class Period(BaseModel):
-    date_from: dt.date
-    date_to: dt.date
+from app.schemas.common import Period
 
 
 class ScoreComponent(BaseModel):

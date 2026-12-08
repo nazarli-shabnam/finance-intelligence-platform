@@ -11,6 +11,7 @@ from app.api.v1 import (
     dev,
     health,
     health_score,
+    insights,
     transactions,
 )
 from app.api.v1.transactions import MAX_UPLOAD_BYTES
@@ -59,6 +60,7 @@ app.include_router(health.router, prefix="/api/v1", tags=["Health"])
 app.include_router(accounts.router, prefix="/api/v1/accounts", tags=["Accounts"])
 app.include_router(categories.router, prefix="/api/v1/categories", tags=["Categories"])
 app.include_router(health_score.router, prefix="/api/v1/health-score", tags=["Health score"])
+app.include_router(insights.router, prefix="/api/v1/insights", tags=["Insights"])
 app.include_router(dev.router, prefix="/api/v1/dev", tags=["Development"])
 app.include_router(
     categorization_rules.router,
