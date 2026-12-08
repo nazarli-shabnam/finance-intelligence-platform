@@ -1,8 +1,19 @@
 """Transaction endpoints (scoped to the authenticated user through their accounts)."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
+from fastapi.responses import JSONResponse
 from sqlalchemy import Select, asc, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
@@ -12,6 +23,7 @@ from app.core.exceptions import NotFoundError
 from app.core.rules import first_match
 from app.database import get_db
 from app.models import Account, CategorySource, Transaction, User
+from app.schemas.importing import ImportResult, ImportRowError
 from app.schemas.transaction import (
     CategorizeChange,
     CategorizeRequest,
@@ -24,8 +36,13 @@ from app.schemas.transaction import (
 )
 from app.services.categorization import active_rules, categorize_for_user
 from app.services.category_access import get_visible_category
+from app.services.importing import import_rows
+from app.utils.csv_parser import CsvFormatError, parse_csv
 
 router = APIRouter()
+
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+MAX_REPORTED_ERRORS = 100
 
 SORT_COLUMNS = {
     "date": Transaction.date,
@@ -154,6 +171,57 @@ async def list_transactions(
         limit=filters.limit,
         offset=filters.offset,
     )
+
+
+@router.post("/import", response_model=ImportResult)
+async def import_transactions(
+    file: Annotated[UploadFile, File()],
+    account_id: Annotated[int, Form()],
+    date_format: Annotated[str | None, Form(max_length=40)] = None,
+    invert_amounts: Annotated[bool, Form()] = False,
+    on_error: Annotated[Literal["reject", "skip"], Form()] = "reject",
+    dry_run: Annotated[bool, Form()] = False,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> ImportResult | JSONResponse:
+    """Import a bank CSV into one of your accounts (see the README for the accepted format).
+
+    With `on_error=reject` (default) nothing is imported if any row is invalid, and the response
+    is a 422 carrying the full result. With `skip`, valid rows are imported. Rows already in the
+    account are skipped, so uploading the same file twice is harmless.
+    """
+    await _check_account(db, account_id, user)
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, f"The file is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
+    try:
+        parsed = parse_csv(data, date_format=date_format, invert_amounts=invert_amounts)
+    except CsvFormatError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+    errors = [ImportRowError(row=e.row, message=e.message) for e in parsed.errors]
+    reject = bool(errors) and on_error == "reject"
+    outcome = await import_rows(
+        db,
+        user,
+        account_id,
+        [] if reject else parsed.rows,
+        dry_run=dry_run,
+        metadata={"source": "csv"},
+    )
+    result = ImportResult(
+        total_rows=parsed.total_rows,
+        imported=outcome.imported,
+        skipped_duplicates=outcome.skipped_duplicates,
+        categorized=outcome.categorized,
+        error_count=len(errors),
+        errors=errors[:MAX_REPORTED_ERRORS],
+        dry_run=dry_run,
+        categorization_truncated=outcome.categorization_truncated,
+    )
+    if reject:
+        return JSONResponse(status_code=422, content=result.model_dump())
+    return result
 
 
 @router.post("/categorize", response_model=CategorizeResponse)
