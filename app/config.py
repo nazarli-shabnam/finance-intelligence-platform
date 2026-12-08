@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
 
     # Database
-    DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/finance_db"
+    DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5433/finance_db"
     DATABASE_ECHO: bool = False
 
     # Security
