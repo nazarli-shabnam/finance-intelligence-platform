@@ -32,6 +32,3 @@ async def get_current_user(
 ) -> User:
     """Authenticated, active user from an access token."""
     return await get_user_from_token(token, "access", db)
-
-
-# TODO: rate_limit dependency

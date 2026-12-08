@@ -316,3 +316,28 @@ async def test_bulk_stops_at_time_budget_and_can_be_resumed(
     monkeypatch.undo()
     resumed = await _bulk(client, auth_headers)
     assert (resumed["truncated"], resumed["updated"]) == (False, 1)
+
+
+async def test_bulk_date_range_limits_which_transactions_are_considered(
+    client: AsyncClient, auth_headers: Headers, account_id: int, cats: dict[str, int]
+) -> None:
+    old = await _txn(client, auth_headers, account_id, "coffee early", date="2026-01-10")
+    inside = await _txn(client, auth_headers, account_id, "coffee inside", date="2026-02-10")
+    late = await _txn(client, auth_headers, account_id, "coffee late", date="2026-03-10")
+    await _rule(client, auth_headers, cats["food"], "keyword", "coffee")
+    # Creating the rule does not touch existing rows; only the bulk run does, and only in range.
+    result = await _bulk(client, auth_headers, date_from="2026-02-01", date_to="2026-02-28")
+    assert result["updated"] == 1
+    assert (await _fetch(client, auth_headers, inside["id"]))["category_id"] == cats["food"]
+    assert (await _fetch(client, auth_headers, old["id"]))["category_id"] is None
+    assert (await _fetch(client, auth_headers, late["id"]))["category_id"] is None
+
+
+async def test_reapplying_an_unchanged_rule_updates_nothing(
+    client: AsyncClient, auth_headers: Headers, account_id: int, cats: dict[str, int]
+) -> None:
+    await _txn(client, auth_headers, account_id, "coffee")
+    await _rule(client, auth_headers, cats["food"], "keyword", "coffee")
+    first = await _bulk(client, auth_headers)
+    again = await _bulk(client, auth_headers, include_rule_assigned=True)
+    assert (first["updated"], again["matched"], again["updated"]) == (1, 1, 0)
