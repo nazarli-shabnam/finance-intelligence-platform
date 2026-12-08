@@ -14,7 +14,7 @@ permissions:
 
 env:
   PYTHON_VERSION: "3.13"
-  SECRET_KEY: ci-only-not-a-secret
+  SECRET_KEY: ci-only-placeholder-key-not-a-secret-0123456789
 
 jobs:
   lint:
