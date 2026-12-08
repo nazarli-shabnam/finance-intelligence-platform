@@ -106,3 +106,8 @@ def test_catastrophic_regex_times_out_instead_of_hanging() -> None:
     start = time.monotonic()
     assert rule_matches(evil, "a" * 400 + "!", D("-1")) is False
     assert time.monotonic() - start < 2
+
+
+def test_first_match_stops_when_its_time_budget_is_spent(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.core.rules.FIRST_MATCH_BUDGET_SECONDS", -1.0)
+    assert first_match([kw("coffee")], "coffee", D("-1")) is None

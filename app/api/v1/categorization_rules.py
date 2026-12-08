@@ -23,6 +23,13 @@ MAX_REGEX_RULES_PER_USER = 20
 async def _check_limits(
     db: AsyncSession, user: User, adding_regex: bool, adding_rule: bool
 ) -> None:
+    """Enforce the per-user caps. Call this in the same transaction as the write.
+
+    The user's row is locked first so concurrent requests for the same user queue up behind each
+    other (the lock is held until commit); otherwise two requests could both pass the count and
+    exceed the cap. SQLite ignores FOR UPDATE, which is fine because tests are single-writer.
+    """
+    await db.execute(select(User.id).where(User.id == user.id).with_for_update())
     if adding_rule:
         total = await db.scalar(
             select(func.count())

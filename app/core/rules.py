@@ -9,6 +9,7 @@ First matching rule wins. Callers pass rules already ordered by priority (high f
 
 import logging
 import re
+import time
 from collections.abc import Iterable
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
@@ -24,6 +25,8 @@ R = TypeVar("R", bound="RuleLike")
 
 MAX_PATTERN_LENGTH = 200
 REGEX_TIMEOUT_SECONDS = 0.05
+# Upper bound on the time spent matching one description against a whole rule list.
+FIRST_MATCH_BUDGET_SECONDS = 0.25
 
 _NUMBER = r"-?\d+(?:\.\d+)?"
 _RANGE = re.compile(rf"^\s*({_NUMBER})?\s*\.\.\s*({_NUMBER})?\s*$")
@@ -86,7 +89,11 @@ def rule_matches(rule: RuleLike, description: str, amount: Decimal) -> bool:
 
 
 def first_match(rules: Iterable[R], description: str, amount: Decimal) -> R | None:
+    deadline = time.monotonic() + FIRST_MATCH_BUDGET_SECONDS
     for rule in rules:
+        if time.monotonic() > deadline:
+            logger.warning("Rule matching budget exhausted; remaining rules skipped")
+            return None
         if rule_matches(rule, description, amount):
             return rule
     return None
