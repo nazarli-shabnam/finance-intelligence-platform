@@ -9,6 +9,7 @@ from app.core.exceptions import ForbiddenError, NotFoundError
 from app.database import get_db
 from app.models import Category, User
 from app.schemas.category import CategoryCreate, CategoryRead, CategoryTree, CategoryUpdate
+from app.services.category_access import get_visible_category, visible_categories
 
 router = APIRouter()
 
@@ -25,23 +26,8 @@ def _read(category: Category) -> CategoryRead:
     )
 
 
-async def _visible(db: AsyncSession, user: User) -> dict[int, Category]:
-    """Global categories plus the user's own, keyed by id."""
-    rows = await db.scalars(
-        select(Category).where(or_(Category.user_id.is_(None), Category.user_id == user.id))
-    )
-    return {c.id: c for c in rows}
-
-
-async def _get_visible(db: AsyncSession, category_id: int, user: User) -> Category:
-    category = (await _visible(db, user)).get(category_id)
-    if category is None:
-        raise NotFoundError("Category", str(category_id))
-    return category
-
-
 async def _get_owned(db: AsyncSession, category_id: int, user: User) -> Category:
-    category = await _get_visible(db, category_id, user)
+    category = await get_visible_category(db, category_id, user)
     if category.user_id is None:
         raise ForbiddenError("Default categories cannot be modified")
     return category
@@ -53,7 +39,7 @@ async def _check_parent(
     """The parent must be visible to the user and must not create a cycle."""
     if parent_id is None:
         return
-    visible = await _visible(db, user)
+    visible = await visible_categories(db, user)
     if parent_id not in visible:
         raise NotFoundError("Category", str(parent_id))
     node: Category | None = visible[parent_id]
@@ -86,7 +72,7 @@ async def _assert_unique_sibling(
 async def list_categories(
     db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ) -> list[CategoryTree]:
-    visible = await _visible(db, user)
+    visible = await visible_categories(db, user)
     nodes = {cid: CategoryTree(**_read(c).model_dump()) for cid, c in visible.items()}
     roots: list[CategoryTree] = []
     for node in nodes.values():
@@ -123,7 +109,7 @@ async def get_category(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> CategoryRead:
-    return _read(await _get_visible(db, category_id, user))
+    return _read(await get_visible_category(db, category_id, user))
 
 
 @router.patch("/{category_id}", response_model=CategoryRead)

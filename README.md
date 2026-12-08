@@ -15,8 +15,8 @@ The project is under active development, one vertical slice at a time. Each slic
 | Authentication (JWT access and refresh tokens) | Done |
 | Accounts with computed balances | Done |
 | Categories (hierarchical, with defaults) | Done |
-| Transactions (filtering, search, pagination) | Next |
-| Rule-based categorization | Planned |
+| Transactions (filtering, search, pagination) | Done |
+| Rule-based categorization | Next |
 | CSV import | Planned |
 | Financial health score | Planned |
 
@@ -76,6 +76,8 @@ All routes are under `/api/v1`. Everything except registration, login, refresh a
 | GET, PATCH, DELETE | `/accounts/{id}` | Read, rename or delete one account |
 | GET, POST | `/categories` | List (as a tree) or create categories |
 | GET, PATCH, DELETE | `/categories/{id}` | Read, edit or delete one category |
+| GET, POST | `/transactions` | List (filter, search, sort, paginate) or create transactions |
+| GET, PATCH, DELETE | `/transactions/{id}` | Read, edit or delete one transaction |
 | GET | `/health` | Liveness check |
 
 A few behaviours worth knowing:
@@ -83,6 +85,8 @@ A few behaviours worth knowing:
 - Other users' resources return 404, not 403, so ids cannot be probed.
 - Transaction amounts are signed (income positive, expenses negative). An account's balance is the sum of its transactions, computed in SQL.
 - Deleting an account deletes its transactions.
+- `is_income` on a transaction is derived from the sign of `amount` and cannot be set directly. Zero amounts are rejected, and amounts allow at most two decimal places.
+- `GET /transactions` accepts `account_id`, `category_id`, `uncategorized`, `is_income`, `date_from`, `date_to` (inclusive), `min_amount`, `max_amount`, `q` (case-insensitive substring of the description), `sort_by` (`date`, `amount`, `created_at`), `order`, `limit` (1-200, default 50) and `offset`. The response is `{items, total, limit, offset}`; ties are ordered by id so pages are stable.
 - Categories come in two kinds: global defaults seeded by a migration (read-only, visible to everyone) and your own, which can be nested under a default or one of your own. A category with subcategories cannot be deleted, and deleting one leaves its transactions uncategorized.
 
 ## Development
