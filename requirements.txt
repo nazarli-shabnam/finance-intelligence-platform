@@ -25,4 +25,4 @@ python-dateutil>=2.9,<3.0
 limits>=5.0,<6.0
 
 # User-supplied regexes need a match timeout (stdlib re has none)
-regex>=2024.0
+regex>=2026.12.2
