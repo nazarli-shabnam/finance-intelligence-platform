@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     APP_NAME: str = "Personal Finance Intelligence Platform"
     APP_VERSION: str = "1.0.0"
     DEBUG: bool = False
-    ENVIRONMENT: str = "development"
+    ENVIRONMENT: str = "production"  # set to "development" locally to enable dev-only endpoints
 
     # Database
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5433/finance_db"

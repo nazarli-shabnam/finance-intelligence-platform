@@ -81,6 +81,8 @@ All routes are under `/api/v1`. Everything except registration, login, refresh a
 | GET, POST | `/categorization-rules` | List (in evaluation order) or create rules |
 | GET, PATCH, DELETE | `/categorization-rules/{id}` | Read, edit or delete one rule |
 | POST | `/transactions/categorize` | Apply your rules to existing transactions |
+| POST | `/transactions/import` | Import a bank CSV into one of your accounts |
+| POST | `/dev/mock-data` | Fill an account with fake transactions (development only) |
 | GET | `/health` | Liveness check |
 
 A few behaviours worth knowing:
@@ -111,6 +113,43 @@ Things to know:
 - A category you set yourself is never changed by rules. Each transaction reports `category_source` as `manual`, `rule`, or `null` when uncategorized.
 - Editing a transaction, or adding or changing rules, does not re-categorize anything by itself. Call `POST /transactions/categorize` to apply your rules to existing transactions. By default it only looks at uncategorized ones; pass `include_rule_assigned: true` to re-evaluate rule-assigned ones too, `dry_run: true` to preview, and `account_id`, `date_from` or `date_to` to narrow the scope.
 - Regular expressions are limited to 200 characters and each match is cut off after 50 ms; a rule that times out is treated as not matching. Each user can have at most 100 rules, 20 of them regexes. Matching runs in a worker thread, and a bulk run stops after 10 seconds and reports `truncated: true`; since processed transactions are no longer uncategorized, running it again carries on where it stopped.
+
+## Importing a CSV
+
+```bash
+curl -X POST localhost:8000/api/v1/transactions/import   -H "Authorization: Bearer $TOKEN"   -F account_id=1 -F file=@statement.csv
+```
+
+The file needs a header row. Column names are matched case-insensitively:
+
+| Field | Accepted headers |
+| --- | --- |
+| Date | `date`, `posted`, `posting date`, `transaction date` |
+| Description | `description`, `memo`, `details`, `payee`, `narrative` |
+| Amount | `amount`, or `debit` and `credit` (debits become negative) |
+
+Commas, semicolons and tabs are detected as delimiters. Dates are `YYYY-MM-DD` unless you pass `date_format` (a Python `strptime` pattern such as `%m/%d/%Y`). Amounts may look like `1,234.56`, `(12.00)` or `$5.00`, with at most two decimals and never zero. Credit-card exports that list purchases as positive numbers need `invert_amounts=true`. Other columns are ignored.
+
+Form fields besides `file` and `account_id`:
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `on_error` | `reject` | `reject` imports nothing if any row is invalid (HTTP 422 with the full report); `skip` imports the valid rows |
+| `dry_run` | `false` | Validate and report without writing anything |
+| `date_format` | ISO | See above |
+| `invert_amounts` | `false` | Flip the sign of every amount |
+
+The response lists `total_rows`, `imported`, `skipped_duplicates`, `categorized` and up to 100 row errors (with the line number in your file). Files are limited to 5 MB and 10,000 rows.
+
+Importing is idempotent: a row is skipped while the account already holds an identical date, amount and description, so uploading the same file twice adds nothing, while two identical coffees on the same day in one file are both kept. New rows are categorized with your rules.
+
+To try it without a bank statement, generate a sample file:
+
+```bash
+python -m app.utils.mock_data --rows 500 --seed 1 > sample.csv
+```
+
+With `ENVIRONMENT=development` (as in `.env.example`), `POST /api/v1/dev/mock-data` fills an account with fake transactions directly. The endpoint returns 404 in any other environment, and the setting defaults to `production`.
 
 ## Development
 

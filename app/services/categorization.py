@@ -40,26 +40,30 @@ class CategorizeResult:
 
 
 @dataclass
-class _Match:
+class RuleMatch:
     txn_id: int
     category_id: int
     rule_id: int
     current_category: int | None
 
 
-def _match_rows(
+def match_rows(
     rules: Sequence[CategorizationRule],
     rows: Sequence[tuple[int, str, Decimal, int | None]],
     deadline: float,
-) -> tuple[list[_Match], int, bool]:
-    """CPU-bound; runs in a worker thread. Returns (matches, rows_examined, finished)."""
-    matches: list[_Match] = []
+) -> tuple[list[RuleMatch], int, bool]:
+    """CPU-bound; call via run_in_threadpool. Returns (matches, rows_examined, finished).
+
+    `rows` are (id, description, amount, current_category_id). Stops early once `deadline`
+    (a `time.monotonic()` value) has passed.
+    """
+    matches: list[RuleMatch] = []
     for examined, (txn_id, description, amount, current) in enumerate(rows):
         if time.monotonic() > deadline:
             return matches, examined, False
         rule = first_match(rules, description, amount)
         if rule is not None:
-            matches.append(_Match(txn_id, rule.category_id, rule.id, current))
+            matches.append(RuleMatch(txn_id, rule.category_id, rule.id, current))
     return matches, len(rows), True
 
 
@@ -113,7 +117,7 @@ async def categorize_for_user(
             break
         last_id = chunk[-1].id
         rows = [(r.id, r.description, r.amount, r.category_id) for r in chunk]
-        matches, examined, finished = await run_in_threadpool(_match_rows, rules, rows, deadline)
+        matches, examined, finished = await run_in_threadpool(match_rows, rules, rows, deadline)
         result.considered += examined
         result.truncated = not finished
         for m in matches:
